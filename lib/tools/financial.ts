@@ -3,6 +3,7 @@ import { z } from "zod";
 import { getJson, resolveApiKey } from "@/lib/opendart/client";
 import { formatApiError, isNoData } from "@/lib/opendart/errors";
 import { formatFinancialTableMd, formatGenericTableMd } from "@/lib/opendart/formatters";
+import { lookupCompany } from "@/lib/opendart/cache";
 
 const reprtCodeSchema = z.enum(["11011", "11012", "11013", "11014"]).describe(
   "Report type: 11011=Annual, 11012=Semi-annual, 11013=Q1, 11014=Q3"
@@ -11,6 +12,39 @@ const reprtCodeSchema = z.enum(["11011", "11012", "11013", "11014"]).describe(
 const fsDiv = z.enum(["OFS", "CFS"]).default("CFS").describe(
   "Financial statement type: OFS=Individual, CFS=Consolidated (default)"
 );
+
+export function formatMultiCompanyMd(items: Array<Record<string, unknown>>, requested: string): string {
+  const title = "다중회사 주요계정 (Multi-Company Accounts)";
+  if (!items || items.length === 0) return `## ${title}\nNo data available. / 데이터가 없습니다.`;
+  const groups = new Map<string, Array<Record<string, unknown>>>();
+  for (const it of items) {
+    const key = String(it.corp_code ?? it.stock_code ?? "unknown");
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key)!.push(it);
+  }
+  const reqCodes = requested.split(",").map((c) => c.trim()).filter(Boolean);
+  const found = new Set<string>();
+  const sections = [`## ${title}`, "", `회사 ${groups.size}곳 - 회사마다 따로 표를 나눴습니다. 숫자를 옮길 때는 회사명 머리를 확인하세요.`];
+  for (const [key, rows] of groups) {
+    const ent = lookupCompany(String(rows[0].corp_code ?? "")) ?? lookupCompany(String(rows[0].stock_code ?? ""));
+    const name = String(rows[0].corp_name ?? ent?.corp_name ?? key);
+    const corp = ent?.corp_code ?? String(rows[0].corp_code ?? "-");
+    const stock = String(rows[0].stock_code ?? ent?.stock_code ?? "-");
+    if (ent?.corp_code) found.add(ent.corp_code);
+    const parts: string[] = [];
+    for (const [div, label] of [["CFS", "연결재무제표 (Consolidated)"], ["OFS", "별도재무제표 (Separate)"]] as const) {
+      const sub = rows.filter((r) => r.fs_div === div);
+      if (sub.length) parts.push(formatFinancialTableMd(sub, label, { groupByFsDiv: false }).replace(/^## .*\n\n/, "").replace(/^### /m, `### ${name} - `));
+    }
+    const rest = rows.filter((r) => r.fs_div !== "CFS" && r.fs_div !== "OFS");
+    if (rest.length) parts.push(formatFinancialTableMd(rest, name, { groupByFsDiv: false }).replace(/^## .*\n\n/, ""));
+    const body = parts.join("\n\n");
+    sections.push("", `## ${name} (고유번호 ${corp}, 종목코드 ${stock})`, body.trim());
+  }
+  const missing = reqCodes.filter((c) => !found.has(c));
+  if (missing.length && found.size) sections.push("", `데이터가 없는 회사(고유번호): ${missing.join(", ")}`);
+  return sections.join("\n");
+}
 
 function registerFinancialTool(
   server: McpServer,
@@ -123,9 +157,9 @@ Args:
         }
 
         const items = data.list as Array<Record<string, unknown>>;
-        const md = formatFinancialTableMd(items, "다중회사 주요계정 (Multi-Company Accounts)", {
-          groupByFsDiv: true,
-        });
+        // 회사별로 묶어 회사명을 붙인다. 묶지 않으면 여러 회사의 줄이 회사 구분 없이 이어져
+        // AI가 숫자를 다른 회사에 짝지을 수 있다(2026-12-07 이차전지 3사 부채비율 사례).
+        const md = formatMultiCompanyMd(items, params.corp_code);
         return { content: [{ type: "text" as const, text: md }] };
       } catch (err) {
         return { content: [{ type: "text" as const, text: formatApiError(err) }], isError: true };

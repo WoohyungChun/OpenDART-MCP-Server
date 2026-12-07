@@ -35,6 +35,14 @@ function initCache(): CorpCodeCache {
   return cache;
 }
 
+/** 종목코드(6자리) 또는 고유번호(8자리)로 회사 한 곳을 찾는다. 다중회사 결과에 회사명을 붙일 때 쓴다. */
+export function lookupCompany(code: string | undefined): CorpCodeEntry | undefined {
+  if (!code) return undefined;
+  const c = initCache();
+  const k = String(code).trim();
+  return c.byCorpCode.get(k) ?? c.byStockCode.get(k) ?? c.byStockCode.get(k.replace(/^0+/, "")) ?? c.byStockCode.get(k.padStart(6, "0"));
+}
+
 export async function searchCompanies(
   query: string,
   _apiKey?: string,
