@@ -1,4 +1,4 @@
-export const metadata = { title: "Macro MCP Server (ECOS + FRED)" };
+export const metadata = { title: "OpenDART MCP Server" };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (

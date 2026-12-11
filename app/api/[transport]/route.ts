@@ -1,6 +1,6 @@
 import { createMcpHandler } from "mcp-handler";
 import { registerAllTools } from "@/lib/tools";
-import { runWithRequestKeys } from "@/lib/context";
+import { runWithRequestApiKey } from "@/lib/opendart/client";
 
 const mcpHandler = createMcpHandler(
   (server) => {
@@ -11,28 +11,20 @@ const mcpHandler = createMcpHandler(
   },
   {
     basePath: "/api",
-    maxDuration: 300,
-    // Request URLs carry API keys, so detailed request logging stays off.
-    verboseLogs: false,
+    maxDuration: 60,
+    verboseLogs: true,
   }
 );
 
 async function handler(req: Request) {
   const url = new URL(req.url);
-  return runWithRequestKeys(
-    {
-      ecosKey: url.searchParams.get("ecos_key") ?? undefined,
-      fredKey: url.searchParams.get("fred_key") ?? undefined,
-      krxKey: url.searchParams.get("krx_key") ?? undefined,
-      dartKey: url.searchParams.get("dart_key") ?? undefined,
-      fscKey: url.searchParams.get("fsc_key") ?? undefined,
-    },
-    () => mcpHandler(req)
-  );
+  const apiKey = url.searchParams.get("opendart_key");
+  return runWithRequestApiKey(apiKey, () => mcpHandler(req));
 }
 
-// Without an explicit HEAD export, Next.js routes HEAD to GET and the MCP
-// handler never finishes the response. Answer HEAD right away instead.
+// Without an explicit HEAD export, Next.js routes HEAD to the GET handler and
+// mcp-handler never finishes the response, so the function hangs until its
+// timeout. Answer HEAD immediately with the same 405 that GET returns.
 function head() {
   return new Response(null, { status: 405, headers: { Allow: "POST, DELETE" } });
 }

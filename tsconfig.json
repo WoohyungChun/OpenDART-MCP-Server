@@ -36,9 +36,6 @@
     ".next/dev/types/**/*.ts"
   ],
   "exclude": [
-    "node_modules",
-    "lib/app",
-    "lib/lib",
-    "lib/scripts"
+    "node_modules"
   ]
 }
